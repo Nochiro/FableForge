@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FableForge Debug Console</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f0f14; color: #e5e5e5; margin: 0; padding: 20px; }
+  h1 { color: #7dd3fc; }
+  .panel { background: #1a1a24; border: 1px solid #2a2a3a; border-radius: 8px; padding: 16px; margin-bottom: 20px; }
+  input, textarea, select { width: 100%; padding: 8px; margin: 6px 0; background: #0f0f14; color: #e5e5e5; border: 1px solid #333; border-radius: 4px; box-sizing: border-box; }
+  button { background: #7dd3fc; color: #0f0f14; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; margin-top: 6px; }
+  button:hover { opacity: 0.9; }
+  .list-item { padding: 8px; border-bottom: 1px solid #2a2a3a; cursor: pointer; }
+  .list-item:hover { background: #22222e; }
+  .selected { background: #263248; }
+  #chatLog { max-height: 400px; overflow-y: auto; margin-bottom: 10px; }
+  .msg { padding: 8px; margin: 6px 0; border-radius: 6px; }
+  .msg.user { background: #1e3a2f; text-align: right; }
+  .msg.character { background: #2a2a3a; }
+  .msg small { display: block; color: #888; font-size: 11px; margin-top: 4px; }
+  pre { background: #0f0f14; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<h1>🛠️ FableForge Debug Console</h1>
+
+<div class="panel">
+  <label>User ID (used for all requests below)</label>
+  <input id="userId" value="Parth" />
+</div>
+
+<div class="panel">
+  <h2>Create Character</h2>
+  <input id="charName" placeholder="Name" />
+  <textarea id="charPersonality" placeholder="Personality"></textarea>
+  <input id="charStyle" placeholder="Speaking style (optional)" />
+  <textarea id="charBackstory" placeholder="Backstory (optional)"></textarea>
+  <button onclick="createCharacter()">Create Character</button>
+</div>
+
+<div class="panel">
+  <h2>Your Characters</h2>
+  <button onclick="loadCharacters()">Refresh List</button>
+  <div id="characterList"></div>
+</div>
+
+<div class="panel">
+  <h2>Create Session</h2>
+  <input id="sessTitle" placeholder="Session title" />
+  <textarea id="sessSetting" placeholder="Setting / premise"></textarea>
+  <p>Select characters (click to toggle, selected shown highlighted above)</p>
+  <button onclick="createSession()">Create Session</button>
+</div>
+
+<div class="panel">
+  <h2>Your Sessions</h2>
+  <button onclick="loadSessions()">Refresh List</button>
+  <div id="sessionList"></div>
+</div>
+
+<div class="panel" id="chatPanel" style="display:none;">
+  <h2>Chat — Session <span id="activeSessionId"></span></h2>
+  <div id="chatLog"></div>
+  <select id="targetCharacter">
+    <option value="">Auto (let router decide)</option>
+  </select>
+  <textarea id="chatInput" placeholder="Say something..."></textarea>
+  <button onclick="sendMessage()">Send</button>
+
+  <h3>World State</h3>
+  <button onclick="loadWorldState()">Refresh World State</button>
+  <pre id="worldState">{}</pre>
+</div>
+
+<script>
+const API = "http://127.0.0.1:8000";
+let allCharacters = [];
+let selectedCharacterIds = [];
+let activeSessionId = null;
+
+function userId() { return document.getElementById("userId").value.trim(); }
+
+async function createCharacter() {
+  const body = {
+    user_id: userId(),
+    name: document.getElementById("charName").value,
+    personality: document.getElementById("charPersonality").value,
+    speaking_style: document.getElementById("charStyle").value || null,
+    backstory: document.getElementById("charBackstory").value || null,
+  };
+  const res = await fetch(`${API}/characters/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) { alert("Error creating character: " + await res.text()); return; }
+
+  // clear the form so accidental double-clicks don't create duplicates
+  document.getElementById("charName").value = "";
+  document.getElementById("charPersonality").value = "";
+  document.getElementById("charStyle").value = "";
+  document.getElementById("charBackstory").value = "";
+
+  await loadCharacters();
+}
+
+async function loadCharacters() {
+  const res = await fetch(`${API}/characters/?user_id=${encodeURIComponent(userId())}`);
+  allCharacters = await res.json();
+  const list = document.getElementById("characterList");
+  list.innerHTML = "";
+  allCharacters.forEach(c => {
+    const div = document.createElement("div");
+    div.className = "list-item" + (selectedCharacterIds.includes(c.id) ? " selected" : "");
+    div.innerHTML = `
+      <strong>#${c.id}</strong> — ${c.name}
+      <em style="color:#888; font-size:12px;">(${c.backstory ? c.backstory.slice(0, 40) : "no backstory"})</em>
+      <button onclick="event.stopPropagation(); deleteCharacter(${c.id})" style="float:right; background:#c0392b; color:white; padding:2px 8px; font-size:12px;">Delete</button>
+    `;
+    div.onclick = () => toggleCharacterSelection(c.id);
+    list.appendChild(div);
+  });
+}
+
+async function deleteCharacter(id) {
+  if (!confirm(`Delete character #${id}?`)) return;
+  await fetch(`${API}/characters/${id}`, { method: "DELETE" });
+  selectedCharacterIds = selectedCharacterIds.filter(x => x !== id);
+  await loadCharacters();
+}
+
+function toggleCharacterSelection(id) {
+  if (selectedCharacterIds.includes(id)) {
+    selectedCharacterIds = selectedCharacterIds.filter(x => x !== id);
+  } else {
+    selectedCharacterIds.push(id);
+  }
+  loadCharacters();
+}
+
+async function createSession() {
+  if (selectedCharacterIds.length === 0) { alert("Select at least one character first"); return; }
+  const body = {
+    user_id: userId(),
+    title: document.getElementById("sessTitle").value,
+    setting: document.getElementById("sessSetting").value || null,
+    character_ids: selectedCharacterIds,
+  };
+  const res = await fetch(`${API}/sessions/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) { alert("Error creating session: " + await res.text()); return; }
+  selectedCharacterIds = [];
+  await loadCharacters();
+  await loadSessions();
+}
+
+async function loadSessions() {
+  const res = await fetch(`${API}/sessions/?user_id=${encodeURIComponent(userId())}`);
+  const sessions = await res.json();
+  const list = document.getElementById("sessionList");
+  list.innerHTML = "";
+  sessions.forEach(s => {
+    const div = document.createElement("div");
+    div.className = "list-item";
+    div.textContent = `#${s.id} — ${s.title} (${s.characters.map(c => c.name).join(", ")})`;
+    div.onclick = () => openSession(s);
+    list.appendChild(div);
+  });
+}
+
+async function openSession(session) {
+  activeSessionId = session.id;
+  document.getElementById("activeSessionId").textContent = session.id;
+  document.getElementById("chatPanel").style.display = "block";
+
+  const select = document.getElementById("targetCharacter");
+  select.innerHTML = '<option value="">Auto (let router decide)</option>';
+  session.characters.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = c.name;
+    select.appendChild(opt);
+  });
+
+  document.getElementById("chatLog").innerHTML = "";
+  await loadWorldState();
+}
+
+function appendMessage(role, name, content) {
+  const log = document.getElementById("chatLog");
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  div.innerHTML = `<strong>${name}</strong>: ${content}<small></small>`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+async function sendMessage() {
+  const content = document.getElementById("chatInput").value;
+  if (!content.trim()) return;
+  appendMessage("user", "You", content);
+  document.getElementById("chatInput").value = "";
+
+  const targetId = document.getElementById("targetCharacter").value;
+  const body = {
+    session_id: activeSessionId,
+    content: content,
+    character_id: targetId ? parseInt(targetId) : null,
+  };
+
+  const res = await fetch(`${API}/chat/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) { alert("Error: " + await res.text()); return; }
+  const data = await res.json();
+
+  data.character_replies.forEach(reply => {
+    const charName = allCharacters.find(c => c.id === reply.character_id)?.name || `Character #${reply.character_id}`;
+    appendMessage("character", charName, reply.content);
+  });
+
+  await loadWorldState();
+}
+
+async function loadWorldState() {
+  if (!activeSessionId) return;
+  const res = await fetch(`${API}/sessions/${activeSessionId}/world-state`);
+  const data = await res.json();
+  document.getElementById("worldState").textContent = JSON.stringify(data, null, 2);
+}
+
+// initial load
+loadCharacters();
+loadSessions();
+</script>
+
+</body>
+</html>
