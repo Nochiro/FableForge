@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FableForge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Crimson+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<!-- AUTH VIEW -->
+<div id="view-auth" class="view">
+  <div class="auth-card">
+    <h1 class="logo">FableForge</h1>
+    <p class="tagline">Your stories, remembered forever.</p>
+    <input id="authEmail" type="email" placeholder="Email" />
+    <input id="authPassword" type="password" placeholder="Password" />
+    <div class="auth-buttons">
+      <button class="btn-primary" onclick="handleSignIn()">Sign In</button>
+      <button class="btn-secondary" onclick="handleSignUp()">Create Account</button>
+    </div>
+    <p id="authError" class="error-text"></p>
+  </div>
+</div>
+
+<!-- LIBRARY VIEW -->
+<div id="view-library" class="view" style="display:none;">
+  <header class="topbar">
+    <h1 class="logo-small">FableForge</h1>
+    <div class="topbar-right">
+      <span id="userEmail"></span>
+      <button class="btn-ghost" onclick="handleSignOut()">Sign Out</button>
+    </div>
+  </header>
+
+  <div class="library-grid">
+    <section class="library-col">
+      <div class="col-header">
+        <h2>Your Characters</h2>
+        <button class="btn-primary" onclick="openCharacterModal()">+ New Character</button>
+      </div>
+      <div id="characterGrid" class="character-grid"></div>
+    </section>
+
+    <section class="library-col">
+      <div class="col-header">
+        <h2>Your Stories</h2>
+        <button class="btn-primary" onclick="openSessionModal()">+ New Story</button>
+      </div>
+      <div id="sessionList" class="session-list"></div>
+    </section>
+  </div>
+</div>
+
+<!-- STORY VIEW -->
+<div id="view-story" class="view" style="display:none;">
+  <header class="story-topbar">
+    <button class="btn-ghost" onclick="exitStory()">← Library</button>
+    <h1 id="storyTitle" class="story-title"></h1>
+    <div style="width:80px;"></div>
+  </header>
+
+  <div id="storyLog" class="story-log"></div>
+
+  <div id="plotSuggestion" class="plot-suggestion" style="display:none;">
+    <span>📖 The story feels ready for its next turn...</span>
+    <button class="btn-primary" onclick="triggerAdvancePlot()">Advance the Story</button>
+  </div>
+
+  <div class="story-input-bar">
+    <select id="targetCharacter" class="target-select">
+      <option value="">Auto — let the story decide</option>
+    </select>
+    <div class="input-row">
+      <textarea id="chatInput" placeholder="What do you do or say?" rows="1"></textarea>
+      <button class="btn-primary send-btn" onclick="sendMessage()">Send</button>
+    </div>
+    <label class="advance-toggle">
+      <input type="checkbox" id="advancePlotCheckbox" />
+      Let the story advance with this turn
+    </label>
+  </div>
+</div>
+
+<!-- CHARACTER CREATE MODAL -->
+<div id="modal-character" class="modal-overlay" style="display:none;">
+  <div class="modal">
+    <h2>Create a Character</h2>
+    <input id="charName" placeholder="Name" />
+    <textarea id="charPersonality" placeholder="Personality (e.g. tsundere, sarcastic, gentle protector...)"></textarea>
+    <input id="charStyle" placeholder="Speaking style (optional)" />
+    <textarea id="charBackstory" placeholder="Backstory (optional)"></textarea>
+
+    <div class="avatar-section">
+      <p>Portrait</p>
+      <div class="avatar-options">
+        <label class="avatar-choice">
+          <input type="radio" name="avatarMode" value="generate" checked onchange="toggleAvatarMode()" />
+          Generate automatically
+        </label>
+        <label class="avatar-choice">
+          <input type="radio" name="avatarMode" value="upload" onchange="toggleAvatarMode()" />
+          Upload my own
+        </label>
+      </div>
+      <input id="avatarUpload" type="file" accept="image/*" style="display:none;" onchange="previewUpload()" />
+      <img id="avatarPreview" style="display:none;" />
+    </div>
+
+    <div class="modal-buttons">
+      <button class="btn-secondary" onclick="closeCharacterModal()">Cancel</button>
+      <button class="btn-primary" onclick="submitCharacter()">Create Character</button>
+    </div>
+    <p id="charError" class="error-text"></p>
+  </div>
+</div>
+
+<!-- SESSION CREATE MODAL -->
+<div id="modal-session" class="modal-overlay" style="display:none;">
+  <div class="modal">
+    <h2>Begin a New Story</h2>
+    <input id="sessTitle" placeholder="Story title" />
+    <textarea id="sessSetting" placeholder="Setting / premise (e.g. a forest kingdom on the edge of war...)"></textarea>
+    <p>Choose your characters:</p>
+    <div id="sessionCharacterPicker" class="character-picker"></div>
+    <div class="modal-buttons">
+      <button class="btn-secondary" onclick="closeSessionModal()">Cancel</button>
+      <button class="btn-primary" onclick="submitSession()">Begin Story</button>
+    </div>
+    <p id="sessError" class="error-text"></p>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

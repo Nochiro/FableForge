@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+.env
+fableforge.db
+static/avatars/*
+!static/avatars/.gitkeep

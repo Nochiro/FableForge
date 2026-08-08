@@ -1,12 +1,7 @@
 from app.models.entities import StorySession, Message
 
 
-def build_character_system_prompt(character, setting: str, world_state: dict) -> str:
-    """
-    Turns a character's static profile + current world facts into a system prompt.
-    This runs fresh every message - it's how the character 'remembers' who they are
-    and what's happened, without needing infinite raw chat history.
-    """
+def build_character_system_prompt(character, setting: str, world_state: dict, relevant_memories: list[str]) -> str:
     prompt = f"You are roleplaying as {character.name}.\n\n"
     prompt += f"Personality: {character.personality}\n"
     if character.speaking_style:
@@ -21,6 +16,11 @@ def build_character_system_prompt(character, setting: str, world_state: dict) ->
         for key, value in world_state.items():
             prompt += f"- {key}: {value}\n"
 
+    if relevant_memories:
+        prompt += f"\nRelevant memories from earlier in this story (may be from a while ago):\n"
+        for mem in relevant_memories:
+            prompt += f"- {mem}\n"
+
     prompt += (
         "\nStay fully in character. Respond naturally as this character would, "
         "reacting to the user's messages and the ongoing story. "
@@ -29,23 +29,20 @@ def build_character_system_prompt(character, setting: str, world_state: dict) ->
     return prompt
 
 
-def build_messages_for_groq(session: StorySession, character, world_state: dict, recent_messages: list[Message]) -> list[dict]:
-    """
-    Assembles the full messages array sent to Groq:
-    [system prompt] + [recent conversation history, from character's POV]
-    """
-    system_prompt = build_character_system_prompt(character, session.setting, world_state)
+def build_messages_for_groq(session: StorySession, character, world_state: dict, recent_messages: list[Message], relevant_memories: list[str] = None) -> list[dict]:
+    system_prompt = build_character_system_prompt(character, session.setting, world_state, relevant_memories or [])
     messages = [{"role": "system", "content": system_prompt}]
 
     for msg in recent_messages:
         if msg.speaker_type == "user":
             messages.append({"role": "user", "content": msg.content})
+        elif msg.speaker_type == "narrator":
+            messages.append({"role": "user", "content": f"[Narrator]: {msg.content}"})
         else:
-            # Only include this character's own past lines as "assistant" -
-            # other characters' lines get folded in as context (as 'user' turns for now,
-            # we'll refine this properly once multi-character turn-taking is added)
-            role = "assistant" if msg.character_id == character.id else "user"
-            content = msg.content if role == "assistant" else f"[{msg.character_id}]: {msg.content}"
-            messages.append({"role": role, "content": content})
+            if msg.character_id == character.id:
+                messages.append({"role": "assistant", "content": msg.content})
+            else:
+                other_name = next((c.name for c in session.characters if c.id == msg.character_id), "Someone")
+                messages.append({"role": "user", "content": f"[{other_name} said]: {msg.content}"})
 
     return messages

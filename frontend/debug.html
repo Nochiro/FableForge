@@ -3,12 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <title>FableForge Debug Console</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   body { font-family: system-ui, sans-serif; background: #0f0f14; color: #e5e5e5; margin: 0; padding: 20px; }
   h1 { color: #7dd3fc; }
   .panel { background: #1a1a24; border: 1px solid #2a2a3a; border-radius: 8px; padding: 16px; margin-bottom: 20px; }
   input, textarea, select { width: 100%; padding: 8px; margin: 6px 0; background: #0f0f14; color: #e5e5e5; border: 1px solid #333; border-radius: 4px; box-sizing: border-box; }
-  button { background: #7dd3fc; color: #0f0f14; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; margin-top: 6px; }
+  button { background: #7dd3fc; color: #0f0f14; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; margin-top: 6px; margin-right: 6px; }
   button:hover { opacity: 0.9; }
   .list-item { padding: 8px; border-bottom: 1px solid #2a2a3a; cursor: pointer; }
   .list-item:hover { background: #22222e; }
@@ -17,6 +18,7 @@
   .msg { padding: 8px; margin: 6px 0; border-radius: 6px; }
   .msg.user { background: #1e3a2f; text-align: right; }
   .msg.character { background: #2a2a3a; }
+  .msg.narrator { background: #2b2410; font-style: italic; border-left: 3px solid #f4d03f; }
   .msg small { display: block; color: #888; font-size: 11px; margin-top: 4px; }
   pre { background: #0f0f14; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
 </style>
@@ -25,9 +27,13 @@
 
 <h1>🛠️ FableForge Debug Console</h1>
 
-<div class="panel">
-  <label>User ID (used for all requests below)</label>
-  <input id="userId" value="Parth" />
+<div class="panel" id="authPanel">
+  <h2>Login</h2>
+  <input id="email" type="email" placeholder="Email" />
+  <input id="password" type="password" placeholder="Password" />
+  <button onclick="signUp()">Sign Up</button>
+  <button onclick="signIn()">Sign In</button>
+  <p id="authStatus" style="color:#888;">Not signed in</p>
 </div>
 
 <div class="panel">
@@ -62,9 +68,16 @@
 <div class="panel" id="chatPanel" style="display:none;">
   <h2>Chat — Session <span id="activeSessionId"></span></h2>
   <div id="chatLog"></div>
+  <div id="plotSuggestion" style="display:none; color:#f4d03f; margin:8px 0;">
+    📖 The narrator senses this is a good moment to advance the story.
+    <button onclick="triggerAdvancePlot()">Advance the plot</button>
+  </div>
   <select id="targetCharacter">
     <option value="">Auto (let router decide)</option>
   </select>
+  <label style="display:flex; align-items:center; gap:6px; margin-top:6px;">
+    <input type="checkbox" id="advancePlotCheckbox" style="width:auto;" /> Advance the plot with this message
+  </label>
   <textarea id="chatInput" placeholder="Say something..."></textarea>
   <button onclick="sendMessage()">Send</button>
 
@@ -74,16 +87,48 @@
 </div>
 
 <script>
+const SUPABASE_URL = "https://wdngisqlpmknyvqgbueo.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indkbmdpc3FscG1rbnl2cWdidWVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYxODAzMjAsImV4cCI6MjEwMTc1NjMyMH0.kfBrDYTdp3Y8EXLq356RhnnvtH_H4asHpyD2Y-X45K0";
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let currentSession = null;
 const API = "http://127.0.0.1:8000";
 let allCharacters = [];
 let selectedCharacterIds = [];
 let activeSessionId = null;
 
-function userId() { return document.getElementById("userId").value.trim(); }
+async function signUp() {
+  const email = document.getElementById("email").value;
+  const password = document.getElementById("password").value;
+  const { data, error } = await supabaseClient.auth.signUp({ email, password });
+  if (error) { alert("Sign up error: " + error.message); return; }
+  document.getElementById("authStatus").textContent = "Signed up! Now click Sign In.";
+}
+
+async function signIn() {
+  const email = document.getElementById("email").value;
+  const password = document.getElementById("password").value;
+  const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+  if (error) { alert("Sign in error: " + error.message); return; }
+  currentSession = data.session;
+  document.getElementById("authStatus").textContent = `Logged in as ${data.user.email}`;
+  await loadCharacters();
+  await loadSessions();
+}
+
+function authHeaders() {
+  if (!currentSession) {
+    alert("Please sign in first");
+    throw new Error("Not authenticated");
+  }
+  return {
+    "Content-Type": "application/json",
+    "Authorization": `Bearer ${currentSession.access_token}`,
+  };
+}
 
 async function createCharacter() {
   const body = {
-    user_id: userId(),
     name: document.getElementById("charName").value,
     personality: document.getElementById("charPersonality").value,
     speaking_style: document.getElementById("charStyle").value || null,
@@ -91,12 +136,11 @@ async function createCharacter() {
   };
   const res = await fetch(`${API}/characters/`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(),
     body: JSON.stringify(body),
   });
   if (!res.ok) { alert("Error creating character: " + await res.text()); return; }
 
-  // clear the form so accidental double-clicks don't create duplicates
   document.getElementById("charName").value = "";
   document.getElementById("charPersonality").value = "";
   document.getElementById("charStyle").value = "";
@@ -106,7 +150,8 @@ async function createCharacter() {
 }
 
 async function loadCharacters() {
-  const res = await fetch(`${API}/characters/?user_id=${encodeURIComponent(userId())}`);
+  if (!currentSession) return;
+  const res = await fetch(`${API}/characters/`, { headers: authHeaders() });
   allCharacters = await res.json();
   const list = document.getElementById("characterList");
   list.innerHTML = "";
@@ -114,6 +159,7 @@ async function loadCharacters() {
     const div = document.createElement("div");
     div.className = "list-item" + (selectedCharacterIds.includes(c.id) ? " selected" : "");
     div.innerHTML = `
+      ${c.avatar_url ? `<img src="${c.avatar_url}" style="width:40px; height:40px; border-radius:6px; vertical-align:middle; margin-right:8px; object-fit:cover;" />` : ""}
       <strong>#${c.id}</strong> — ${c.name}
       <em style="color:#888; font-size:12px;">(${c.backstory ? c.backstory.slice(0, 40) : "no backstory"})</em>
       <button onclick="event.stopPropagation(); deleteCharacter(${c.id})" style="float:right; background:#c0392b; color:white; padding:2px 8px; font-size:12px;">Delete</button>
@@ -125,7 +171,7 @@ async function loadCharacters() {
 
 async function deleteCharacter(id) {
   if (!confirm(`Delete character #${id}?`)) return;
-  await fetch(`${API}/characters/${id}`, { method: "DELETE" });
+  await fetch(`${API}/characters/${id}`, { method: "DELETE", headers: authHeaders() });
   selectedCharacterIds = selectedCharacterIds.filter(x => x !== id);
   await loadCharacters();
 }
@@ -142,14 +188,13 @@ function toggleCharacterSelection(id) {
 async function createSession() {
   if (selectedCharacterIds.length === 0) { alert("Select at least one character first"); return; }
   const body = {
-    user_id: userId(),
     title: document.getElementById("sessTitle").value,
     setting: document.getElementById("sessSetting").value || null,
     character_ids: selectedCharacterIds,
   };
   const res = await fetch(`${API}/sessions/`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(),
     body: JSON.stringify(body),
   });
   if (!res.ok) { alert("Error creating session: " + await res.text()); return; }
@@ -159,7 +204,8 @@ async function createSession() {
 }
 
 async function loadSessions() {
-  const res = await fetch(`${API}/sessions/?user_id=${encodeURIComponent(userId())}`);
+  if (!currentSession) return;
+  const res = await fetch(`${API}/sessions/`, { headers: authHeaders() });
   const sessions = await res.json();
   const list = document.getElementById("sessionList");
   list.innerHTML = "";
@@ -187,6 +233,20 @@ async function openSession(session) {
   });
 
   document.getElementById("chatLog").innerHTML = "";
+
+  const res = await fetch(`${API}/sessions/${session.id}/messages`, { headers: authHeaders() });
+  const messages = await res.json();
+  messages.forEach(m => {
+    if (m.speaker_type === "user") {
+      appendMessage("user", "You", m.content);
+    } else if (m.speaker_type === "narrator") {
+      appendMessage("narrator", "📖 Narrator", m.content);
+    } else {
+      const charName = session.characters.find(c => c.id === m.character_id)?.name || `Character #${m.character_id}`;
+      appendMessage("character", charName, m.content);
+    }
+  });
+
   await loadWorldState();
 }
 
@@ -200,44 +260,63 @@ function appendMessage(role, name, content) {
 }
 
 async function sendMessage() {
-  const content = document.getElementById("chatInput").value;
-  if (!content.trim()) return;
-  appendMessage("user", "You", content);
+  const content = document.getElementById("chatInput").value.trim();
+  const advancePlot = document.getElementById("advancePlotCheckbox").checked;
+
+  if (!content && !advancePlot) return;
+
+  if (content) {
+    appendMessage("user", "You", content);
+  }
   document.getElementById("chatInput").value = "";
+  document.getElementById("plotSuggestion").style.display = "none";
+  document.getElementById("advancePlotCheckbox").checked = false;
 
   const targetId = document.getElementById("targetCharacter").value;
+
   const body = {
     session_id: activeSessionId,
     content: content,
     character_id: targetId ? parseInt(targetId) : null,
+    advance_plot: advancePlot,
   };
 
   const res = await fetch(`${API}/chat/`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(),
     body: JSON.stringify(body),
   });
   if (!res.ok) { alert("Error: " + await res.text()); return; }
   const data = await res.json();
+
+  if (data.narrator_beat) {
+    appendMessage("narrator", "📖 Narrator", data.narrator_beat.content);
+  }
 
   data.character_replies.forEach(reply => {
     const charName = allCharacters.find(c => c.id === reply.character_id)?.name || `Character #${reply.character_id}`;
     appendMessage("character", charName, reply.content);
   });
 
+  if (data.suggest_plot_advance) {
+    document.getElementById("plotSuggestion").style.display = "block";
+  }
+
   await loadWorldState();
+}
+
+function triggerAdvancePlot() {
+  document.getElementById("advancePlotCheckbox").checked = true;
+  document.getElementById("plotSuggestion").style.display = "none";
+  document.getElementById("chatInput").focus();
 }
 
 async function loadWorldState() {
   if (!activeSessionId) return;
-  const res = await fetch(`${API}/sessions/${activeSessionId}/world-state`);
+  const res = await fetch(`${API}/sessions/${activeSessionId}/world-state`, { headers: authHeaders() });
   const data = await res.json();
   document.getElementById("worldState").textContent = JSON.stringify(data, null, 2);
 }
-
-// initial load
-loadCharacters();
-loadSessions();
 </script>
 
 </body>

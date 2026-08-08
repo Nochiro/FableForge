@@ -1,3 +1,7 @@
+from fastapi.staticfiles import StaticFiles
+import os
+
+os.makedirs("static/avatars", exist_ok=True)
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.services.groq_client import generate_reply
@@ -11,9 +15,11 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="FableForge API")
 
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["*"],  # TODO: replace with actual Vercel URL after frontend deploys
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

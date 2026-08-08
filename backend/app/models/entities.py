@@ -16,11 +16,12 @@ class Character(Base):
     __tablename__ = "characters"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(String, index=True)  # will link to real auth later
+    user_id = Column(String, index=True)
     name = Column(String, nullable=False)
-    personality = Column(Text, nullable=False)      # core personality description
-    speaking_style = Column(Text, nullable=True)     # tone/verbal quirks
+    personality = Column(Text, nullable=False)
+    speaking_style = Column(Text, nullable=True)
     backstory = Column(Text, nullable=True)
+    avatar_url = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     sessions = relationship("StorySession", secondary=session_characters, back_populates="characters")
